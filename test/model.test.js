@@ -108,7 +108,6 @@ test("snapPosition snaps edges within threshold", () => {
   const laptop = { x: 0, y: 0, w: 1440, h: 960 }
   assert.deepEqual(Model.snapPosition({ x: 1470, y: 20, w: 2560, h: 1440 }, [laptop], 60), { x: 1440, y: 0 })
   assert.deepEqual(Model.snapPosition({ x: 1470, y: -500, w: 2560, h: 1440 }, [laptop], 60), { x: 1440, y: -480 })
-  assert.deepEqual(Model.snapPosition({ x: 2000, y: 3000, w: 2560, h: 1440 }, [laptop], 60), { x: 1440, y: 0 })
 })
 
 test("snapPosition pushes out of overlap along the shortest axis", () => {
@@ -123,4 +122,26 @@ test("snapPosition closes gaps so displays always touch", () => {
   const laptop = { x: 0, y: 0, w: 1440, h: 960 }
   assert.deepEqual(Model.snapPosition({ x: 3000, y: 2000, w: 1440, h: 960 }, [laptop], 60), { x: 1440, y: 0 })
   assert.deepEqual(Model.snapPosition({ x: 100, y: 1500, w: 1440, h: 960 }, [laptop], 60), { x: 100, y: 960 })
+})
+
+test("snapPosition keeps a display dragged above or below stacked", () => {
+  // Laptop to the right of a 1080p monitor; drag the monitor straight up so it
+  // only meets the laptop at a corner. It used to snap back beside the laptop.
+  const laptop = { x: 3612, y: 0, w: 1692, h: 1128 }
+  const from = { x: 1692, y: 0 }
+  assert.deepEqual(Model.snapPosition({ x: 1700, y: -1100, w: 1920, h: 1080 }, [laptop], 60, from), { x: 3384, y: -1080 })
+  // Dragged below instead, it sits under the laptop.
+  assert.deepEqual(Model.snapPosition({ x: 1700, y: 1200, w: 1920, h: 1080 }, [laptop], 60, from), { x: 3384, y: 1128 })
+  // A mostly sideways drag that ends diagonal still lands beside.
+  assert.deepEqual(Model.snapPosition({ x: 5400, y: -1200, w: 1920, h: 1080 }, [laptop], 60, { x: 1692, y: 0 }), { x: 5304, y: 0 })
+})
+
+test("snapPosition snaps to centred alignment", () => {
+  const monitor = { x: 0, y: 0, w: 1920, h: 1080 }
+  assert.deepEqual(Model.snapPosition({ x: 140, y: 1100, w: 1692, h: 1128 }, [monitor], 60), { x: 114, y: 1080 })
+})
+
+test("snapPosition without a drag origin stacks when the offset is mostly vertical", () => {
+  const laptop = { x: 0, y: 0, w: 1440, h: 960 }
+  assert.deepEqual(Model.snapPosition({ x: 2000, y: 3000, w: 2560, h: 1440 }, [laptop], 60), { x: 0, y: 960 })
 })
