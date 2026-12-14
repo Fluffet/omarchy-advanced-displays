@@ -246,16 +246,47 @@ function touches(a, b) {
   return (xTouch && p.y) || (yTouch && p.x)
 }
 
-// Cheapest move that makes rect share an edge with other, so the cursor can
-// always cross between displays. Diagonal gaps close sideways and align tops.
-function closeGap(rect, other) {
+// Candidate positions on one axis that line a span up with another: start
+// edges, end edges, or centres.
+function alignments(start, size, otherStart, otherSize) {
+  return [otherStart, otherStart + otherSize - size, Math.round(otherStart + (otherSize - size) / 2)]
+}
+
+function nearestOf(value, candidates) {
+  return nearest(value, candidates, Infinity)
+}
+
+// Whether a rect that only meets `other` at a corner belongs above or below it
+// rather than beside it. Follows the way it was dragged when known (a mostly
+// vertical drag means stacking), otherwise where its centre sits relative to
+// the other's, measured in each axis's own size.
+function prefersVertical(rect, other, from) {
+  if (from) {
+    var dx = Math.abs(rect.x - from.x), dy = Math.abs(rect.y - from.y)
+    if (dx !== dy) return dy > dx
+  }
+  var cx = Math.abs((rect.x + rect.w / 2) - (other.x + other.w / 2)) / ((rect.w + other.w) / 2)
+  var cy = Math.abs((rect.y + rect.h / 2) - (other.y + other.h / 2)) / ((rect.h + other.h) / 2)
+  return cy > cx
+}
+
+// Move that makes rect share an edge with other, so the cursor can always
+// cross between displays. Beside or stacked, the shared side is kept; a rect
+// that only reaches other diagonally goes on the side it was dragged to and
+// lines up with other's nearest edge or centre.
+function closeGap(rect, other, from) {
   var p = projectionsOverlap(rect, other)
   var closedX = rect.x > other.x ? other.x + other.w : other.x - rect.w
   var closedY = rect.y > other.y ? other.y + other.h : other.y - rect.h
   var moves = []
   if (p.y) moves.push({ x: closedX, y: rect.y })
   if (p.x) moves.push({ x: rect.x, y: closedY })
-  if (!p.x && !p.y) moves.push({ x: closedX, y: other.y }, { x: other.x, y: closedY })
+  if (!p.x && !p.y) {
+    if (prefersVertical(rect, other, from))
+      moves.push({ x: nearestOf(rect.x, alignments(rect.x, rect.w, other.x, other.w)), y: closedY })
+    else
+      moves.push({ x: closedX, y: nearestOf(rect.y, alignments(rect.y, rect.h, other.y, other.h)) })
+  }
   var best = null
   for (var i = 0; i < moves.length; i++) {
     var cost = Math.abs(moves[i].x - rect.x) + Math.abs(moves[i].y - rect.y)
@@ -265,13 +296,14 @@ function closeGap(rect, other) {
 }
 
 // Snap the dragged rect's edges to the others, push it out of any overlap
-// along the shortest axis, then close any remaining gap. Returns a new {x, y}.
-function snapPosition(moving, others, threshold) {
+// along the shortest axis, then close any remaining gap. `from` is where the
+// rect was before the drag, if known. Returns a new {x, y}.
+function snapPosition(moving, others, threshold, from) {
   var xs = [], ys = []
   for (var i = 0; i < others.length; i++) {
     var o = others[i]
-    xs.push(o.x + o.w, o.x - moving.w, o.x, o.x + o.w - moving.w)
-    ys.push(o.y + o.h, o.y - moving.h, o.y, o.y + o.h - moving.h)
+    xs.push(o.x + o.w, o.x - moving.w, o.x, o.x + o.w - moving.w, Math.round(o.x + (o.w - moving.w) / 2))
+    ys.push(o.y + o.h, o.y - moving.h, o.y, o.y + o.h - moving.h, Math.round(o.y + (o.h - moving.h) / 2))
   }
   var rect = { x: nearest(moving.x, xs, threshold), y: nearest(moving.y, ys, threshold), w: moving.w, h: moving.h }
 
@@ -303,7 +335,7 @@ function snapPosition(moving, others, threshold) {
   if (!touching && others.length) {
     var closest = null
     for (var c = 0; c < others.length; c++) {
-      var candidate = closeGap(rect, others[c])
+      var candidate = closeGap(rect, others[c], from)
       if (!closest || candidate.cost < closest.cost) closest = candidate
     }
     rect.x = closest.x

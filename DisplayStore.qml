@@ -96,22 +96,38 @@ Item {
 
   function moveDisplay(name, x, y) {
     var moving = null
+    var from = null
     var others = []
     for (var i = 0; i < layoutRects.length; i++) {
-      if (layoutRects[i].name === name) moving = Object.assign({}, layoutRects[i], { x: x, y: y })
-      else others.push(layoutRects[i])
+      if (layoutRects[i].name === name) {
+        from = { x: layoutRects[i].x, y: layoutRects[i].y }
+        moving = Object.assign({}, layoutRects[i], { x: x, y: y })
+      } else others.push(layoutRects[i])
     }
     if (!moving) return
-    var snapped = Model.snapPosition(moving, others, 60)
+    var snapped = Model.snapPosition(moving, others, 60, from)
     select(name)
     change({ position: snapped.x + "x" + snapped.y })
   }
 
+  // Omarchy applies its own per-monitor saved settings after monitors.lua, so
+  // those are updated too, or they would undo this layout on the next reload.
+  // Each display's fields follow the name as "name scale mode position transform".
   function keep() {
     var lines = []
-    for (var i = 0; i < displays.length; i++) lines.push(Model.luaLine(settingsFor(displays[i])))
+    var persist = []
+    for (var i = 0; i < displays.length; i++) {
+      var s = settingsFor(displays[i])
+      lines.push(Model.luaLine(s))
+      if (!s.disabled && !s.mirror)
+        persist.push(displays[i].name, s.scale, Model.modeString(s.width, s.height, s.hz), s.position, String(s.transform))
+    }
     pending = {}
-    luaFileProc.command = ["bash", "-c", "printf '%s\\n' \"$1\" | \"$0\" write", store.luaScript, lines.join("\n")]
+    luaFileProc.command = ["bash", "-c",
+      "printf '%s\\n' \"$1\" | \"$0\" write; shift; "
+      + "if command -v omarchy-hyprland-monitor-persist >/dev/null; then "
+      + "while (( $# >= 5 )); do omarchy-hyprland-monitor-persist \"$1\" \"$2\" \"$3\" \"$4\" \"$5\"; shift 5; done; fi",
+      store.luaScript, lines.join("\n")].concat(persist)
     luaFileProc.running = true
   }
 
